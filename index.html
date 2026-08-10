@@ -1,0 +1,918 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Alien Math Invaders: Auto-Scaling</title>
+    <style>
+        body {
+            margin: 0;
+            background-color: #050505;
+            color: #66fcf1;
+            font-family: 'Courier New', Courier, monospace;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+        }
+
+        /* HUD */
+        #hud {
+            width: 800px;
+            padding: 8px 15px;
+            display: flex;
+            justify-content: space-between;
+            background: #111;
+            border: 2px solid #333;
+            border-bottom: none;
+            z-index: 10;
+            box-sizing: border-box;
+            font-weight: bold;
+            font-size: 0.9rem;
+        }
+
+        .score-box {
+            display: flex;
+            gap: 15px;
+        }
+        .correct { color: #0f0; }
+        .wrong { color: #f00; }
+
+        /* Game Area */
+        #game-area {
+            position: relative;
+            width: 800px;
+            height: 600px;
+            border: 3px solid #333;
+            overflow: hidden;
+            background: radial-gradient(circle at bottom, #1a1a2e 0%, #000000 70%);
+            box-shadow: 0 0 20px #000;
+        }
+
+        /* EARTH / GROUND GRAPHIC */
+        #earth-layer {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            height: 50px;
+            background: linear-gradient(to bottom, #004400 0%, #002200 100%);
+            border-top: 4px solid #00ff00;
+            z-index: 5;
+            box-shadow: 0 0 20px #00ff00;
+        }
+        #earth-buildings {
+            position: absolute;
+            bottom: 50px;
+            width: 100%;
+            height: 20px;
+            background: repeating-linear-gradient(
+                90deg,
+                #003300,
+                #003300 10px,
+                transparent 10px,
+                transparent 20px
+            );
+            opacity: 0.7;
+            z-index: 4;
+        }
+
+        #equation-display {
+            position: absolute;
+            top: 10px;
+            width: 100%;
+            text-align: center;
+            font-size: 2rem;
+            font-weight: bold;
+            color: #fff;
+            text-shadow: 0 0 10px #ff00de, 0 0 20px #ff00de;
+            z-index: 5;
+            pointer-events: none;
+        }
+
+        /* Container for the row of aliens */
+        #alien-row {
+            position: absolute;
+            top: 60px;
+            width: 100%;
+            display: flex;
+            justify-content: space-around;
+            padding: 0 10px;
+            box-sizing: border-box;
+        }
+
+        /* --- ALIEN CSS DESIGN --- */
+        .alien-wrapper {
+            position: relative;
+            width: 160px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            cursor: pointer;
+            transition: transform 0.1s;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .alien-wrapper:active { transform: scale(0.95); }
+
+        .alien-head {
+            width: 110px;
+            height: 35px;
+            background: #4ecca3;
+            border-radius: 20px 20px 0 0;
+            display: flex;
+            justify-content: space-around;
+            align-items: center;
+            position: relative;
+            z-index: 2;
+        }
+        
+        .eye {
+            width: 18px;
+            height: 18px;
+            background: white;
+            border-radius: 50%;
+            position: relative;
+        }
+        .pupil {
+            width: 6px;
+            height: 6px;
+            background: black;
+            border-radius: 50%;
+            position: absolute;
+            top: 6px; left: 6px;
+            animation: lookAround 3s infinite;
+        }
+
+        .antenna {
+            position: absolute;
+            top: -12px;
+            width: 4px;
+            height: 12px;
+            background: #4ecca3;
+        }
+        .antenna::after {
+            content: '';
+            position: absolute;
+            top: -5px; left: -3px;
+            width: 8px; height: 8px;
+            background: red;
+            border-radius: 50%;
+            animation: blink 1s infinite alternate;
+        }
+
+        canvas {
+            background: #000;
+            border: 3px solid #4ecca3;
+            border-radius: 0 0 15px 15px;
+            box-shadow: inset 0 0 10px #4ecca3;
+        }
+
+        .feet {
+            display: flex;
+            justify-content: space-between;
+            width: 130px;
+            margin-top: -4px;
+        }
+        .foot {
+            width: 25px;
+            height: 12px;
+            background: #4ecca3;
+            border-radius: 0 0 10px 10px;
+        }
+
+        .alien-wrapper:hover .alien-head, 
+        .alien-wrapper:hover canvas,
+        .alien-wrapper:hover .foot {
+            background-color: #66fcf1;
+            border-color: #66fcf1;
+            box-shadow: 0 0 15px #66fcf1;
+        }
+
+        .alien-wrapper.error .alien-head, 
+        .alien-wrapper.error canvas,
+        .alien-wrapper.error .foot {
+            background-color: #ff3333 !important;
+            border-color: #ff3333 !important;
+            box-shadow: 0 0 20px #ff0000 !important;
+        }
+
+        @keyframes lookAround {
+            0%, 100% { transform: translate(0,0); }
+            25% { transform: translate(3px, 0); }
+            75% { transform: translate(-3px, 0); }
+        }
+        @keyframes blink { from { opacity: 0.5; } to { opacity: 1; } }
+
+        /* Player & Effects */
+        #player {
+            position: absolute;
+            bottom: 40px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 3.5rem;
+            filter: drop-shadow(0 0 15px #00ff00);
+            z-index: 6;
+        }
+
+        .laser {
+            position: absolute;
+            width: 6px;
+            height: 30px;
+            background: #00ff00;
+            box-shadow: 0 0 10px #00ff00;
+            left: 50%;
+            bottom: 80px;
+            display: none;
+            z-index: 4;
+        }
+
+        .explosion {
+            position: absolute;
+            font-size: 4rem;
+            color: orange;
+            animation: explode 0.4s forwards;
+            pointer-events: none;
+            z-index: 10;
+        }
+        
+        .wrong-mark {
+            position: absolute;
+            font-size: 6rem;
+            color: red;
+            font-weight: bold;
+            z-index: 11;
+            pointer-events: none;
+            left: 50%;
+            top: 50%;
+            transform: translate(-50%, -50%);
+            animation: popUp 0.3s forwards;
+            text-shadow: 0 0 10px black;
+        }
+
+        @keyframes explode {
+            0% { transform: scale(0.5); opacity: 1; }
+            50% { transform: scale(1.5); opacity: 0.8; }
+            100% { transform: scale(2); opacity: 0; }
+        }
+        
+        @keyframes popUp {
+            0% { transform: translate(-50%, -50%) scale(0); opacity: 0; }
+            80% { transform: translate(-50%, -50%) scale(1.2); opacity: 1; }
+            100% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+        }
+
+        /* UI Overlays */
+        #overlay {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.9);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+            transition: opacity 0.3s;
+        }
+        
+        #overlay-content {
+            text-align: center;
+            color: white;
+            animation: slideIn 0.5s ease-out;
+            padding: 20px;
+        }
+
+        @keyframes slideIn {
+            from { transform: translateY(-50px); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+
+        button {
+            padding: 12px 30px;
+            font-size: 1.3rem;
+            background: #ff00de;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-top: 20px;
+            font-family: inherit;
+            font-weight: bold;
+            box-shadow: 0 0 15px #ff00de;
+        }
+        button:hover { background: #fff; color: #ff00de; }
+        
+        .speed-warning {
+            color: red;
+            font-weight: bold;
+            font-size: 1rem;
+            opacity: 0;
+            transition: opacity 0.5s;
+        }
+        
+        .dialogue-text {
+            font-size: 1.2rem; 
+            margin-bottom: 20px; 
+            line-height: 1.5;
+            color: #4ecca3;
+            max-width: 600px;
+        }
+
+    </style>
+</head>
+<body>
+
+<div id="hud">
+    <span>STAGE: <span id="stage-val">1</span> <span style="font-size:0.8em; color:#888" id="form-val">(Factorised)</span></span>
+    <span class="speed-warning" id="speed-msg">⚠️ SPEED INCREASING!</span>
+    <div class="score-box">
+        <span class="correct">CORRECT: <span id="score-correct">0</span></span>
+        <span class="wrong">WRONG: <span id="score-wrong">0</span></span>
+    </div>
+</div>
+
+<div id="game-area">
+    <div id="equation-display">LOADING...</div>
+    
+    <div id="alien-row">
+        <div class="alien-wrapper" id="alien0" onclick="handleInput(0)" ontouchstart="handleInput(0)">
+            <div class="alien-head"><div class="antenna"></div><div class="eye"><div class="pupil"></div></div><div class="eye"><div class="pupil"></div></div></div>
+            <canvas id="c0" width="150" height="130"></canvas>
+            <div class="feet"><div class="foot"></div><div class="foot"></div></div>
+        </div>
+        <div class="alien-wrapper" id="alien1" onclick="handleInput(1)" ontouchstart="handleInput(1)">
+            <div class="alien-head"><div class="antenna"></div><div class="eye"><div class="pupil"></div></div><div class="eye"><div class="pupil"></div></div></div>
+            <canvas id="c1" width="150" height="130"></canvas>
+            <div class="feet"><div class="foot"></div><div class="foot"></div></div>
+        </div>
+        <div class="alien-wrapper" id="alien2" onclick="handleInput(2)" ontouchstart="handleInput(2)">
+            <div class="alien-head"><div class="antenna"></div><div class="eye"><div class="pupil"></div></div><div class="eye"><div class="pupil"></div></div></div>
+            <canvas id="c2" width="150" height="130"></canvas>
+            <div class="feet"><div class="foot"></div><div class="foot"></div></div>
+        </div>
+        <div class="alien-wrapper" id="alien3" onclick="handleInput(3)" ontouchstart="handleInput(3)">
+            <div class="alien-head"><div class="antenna"></div><div class="eye"><div class="pupil"></div></div><div class="eye"><div class="pupil"></div></div></div>
+            <canvas id="c3" width="150" height="130"></canvas>
+            <div class="feet"><div class="foot"></div><div class="foot"></div></div>
+        </div>
+    </div>
+
+    <div id="earth-buildings"></div>
+    <div id="earth-layer"></div>
+
+    <div id="player">🚀</div>
+    <div id="laser" class="laser"></div>
+    
+    <div id="overlay">
+        <div id="overlay-content">
+            <h1 id="overlay-title" style="color:#ff00de; text-shadow:0 0 20px #ff00de; font-size:2.5rem;">ALIEN MATH INVADERS</h1>
+            <p id="overlay-desc" class="dialogue-text">
+                Match the graph to the equation.<br>
+                <span style="color:white; font-size:1rem">Tap the correct alien before they land!</span>
+            </p>
+            <button id="overlay-btn" onclick="startGame()">START MISSION</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    // --- CONFIGURATION ---
+    const BASE_INTERVAL = 2000;
+    const STEP_SIZE_PX = 15;
+    const START_TOP = 60;
+    const GAME_HEIGHT = 600;
+    const EARTH_HEIGHT = 50;
+    const ALIEN_FULL_HEIGHT = 190;
+
+    // --- STATE ---
+    let state = {
+        correctCount: 0,
+        wrongCount: 0,
+        stage: 1,
+        questionCount: 0,
+        gameActive: false,
+        timer: null,           
+        currentInterval: BASE_INTERVAL, 
+        correctIndex: 0,
+        rowTopY: START_TOP,
+        inputLocked: false,
+        seenStage2: false,
+        seenStage3: false
+    };
+
+    const alienRow = document.getElementById('alien-row');
+    const laser = document.getElementById('laser');
+    
+    // --- AUDIO ---
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    const audioCtx = new AudioContext();
+
+    function playSound(type) {
+        if(audioCtx.state === 'suspended') audioCtx.resume();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        const now = audioCtx.currentTime;
+        
+        if (type === 'shoot') {
+            osc.frequency.setValueAtTime(600, now);
+            osc.frequency.exponentialRampToValueAtTime(1200, now + 0.1);
+            gain.gain.setValueAtTime(0.1, now);
+            gain.gain.linearRampToValueAtTime(0, now + 0.1);
+            osc.start(); osc.stop(now + 0.1);
+        } else if (type === 'explode') {
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(100, now);
+            osc.frequency.exponentialRampToValueAtTime(10, now + 0.3);
+            gain.gain.setValueAtTime(0.2, now);
+            gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+            osc.start(); osc.stop(now + 0.3);
+        } else if (type === 'error') {
+            osc.type = 'square';
+            osc.frequency.setValueAtTime(150, now);
+            osc.frequency.linearRampToValueAtTime(100, now + 0.2);
+            gain.gain.setValueAtTime(0.2, now);
+            osc.start(); osc.stop(now + 0.2);
+        }
+    }
+
+    // --- MATH LOGIC ---
+    function getRandomInt(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min; }
+
+    function generateFactorised() {
+        let p = getRandomInt(-5, 5);
+        let q = getRandomInt(-5, 5);
+        while ((Math.abs(p) % 2) !== (Math.abs(q) % 2) || p === q) { q = getRandomInt(-5, 5); }
+        const a = Math.random() > 0.5 ? 1 : -1;
+        
+        const h = (p + q) / 2;
+        const k = a * (h - p) * (h - q);
+
+        // Format Logic
+        let aStr = (a === -1) ? "-" : "";
+        let eq = "";
+
+        const fmt = (val) => {
+            if (val === 0) return "x";
+            return `(x ${val > 0 ? "-" : "+"} ${Math.abs(val)})`;
+        };
+
+        if (p === 0) {
+            eq = `y = ${aStr}x${fmt(q)}`;
+        } else if (q === 0) {
+            eq = `y = ${aStr}x${fmt(p)}`;
+        } else {
+            eq = `y = ${aStr}${fmt(p)}${fmt(q)}`;
+        }
+
+        return { eq, data: { form: 'factorised', a, h, k } };
+    }
+
+    function generateVertex() {
+        const h = getRandomInt(-4, 4);
+        const a = Math.random() > 0.5 ? 1 : -1;
+        
+        // Randomly decide if it has roots or not
+        // If a and k have opposite signs -> Roots (crosses x-axis)
+        // If a and k have same signs -> No Roots (floating above/below)
+        const hasRoots = Math.random() > 0.5;
+        let k;
+        
+        if (hasRoots) {
+             const squares = [1, 4, 9, 16]; 
+             const offset = squares[getRandomInt(0, 3)];
+             k = (a === 1) ? -offset : offset;
+        } else {
+             // No real roots, same sign as a. 
+             // We use smaller offsets (1-6) to keep it visible on screen
+             const offset = getRandomInt(1, 6);
+             k = (a === 1) ? offset : -offset;
+        }
+        
+        // Format Logic
+        let aStr = (a === -1) ? "-" : "";
+        
+        let sqTerm;
+        if (h === 0) {
+            sqTerm = "x²";
+        } else {
+            sqTerm = `(x ${h > 0 ? "-" : "+"} ${Math.abs(h)})²`;
+        }
+        
+        let kTerm = "";
+        if (k !== 0) {
+            kTerm = ` ${k > 0 ? "+" : "-"} ${Math.abs(k)}`;
+        }
+        
+        const eq = `y = ${aStr}${sqTerm}${kTerm}`;
+        return { eq, data: { form: 'vertex', a, h, k } };
+    }
+
+    function generateLevelData() {
+        let type = 'factorised';
+        
+        if (state.questionCount === 5 && !state.seenStage2) {
+            state.seenStage2 = true;
+            state.stage = 2;
+            triggerStageDialogue(2);
+            return; 
+        }
+        
+        if (state.questionCount === 10 && !state.seenStage3) {
+            state.seenStage3 = true;
+            state.stage = 3;
+            triggerStageDialogue(3);
+            return; 
+        }
+
+        if (state.questionCount >= 5 && state.questionCount < 10) {
+            state.stage = 2;
+            type = 'vertex';
+        } else if (state.questionCount >= 10) {
+            state.stage = 3;
+            type = Math.random() > 0.5 ? 'vertex' : 'factorised';
+        }
+
+        document.getElementById('stage-val').innerText = state.stage;
+        document.getElementById('form-val').innerText = `(${type.charAt(0).toUpperCase() + type.slice(1)})`;
+
+        const problem = (type === 'factorised') ? generateFactorised() : generateVertex();
+        document.getElementById('equation-display').innerText = problem.eq;
+
+        const correct = { ...problem.data, isCorrect: true };
+        
+        // --- UNIQUE DISTRACTOR GENERATION LOGIC ---
+        const options = [];
+        const usedKeys = new Set();
+
+        // 1. Add correct answer
+        options.push(correct);
+        // Key format: "a,h,k"
+        usedKeys.add(`${correct.a},${correct.h},${correct.k}`);
+
+        // 2. Generators for distractors
+        const generators = [
+            (d) => ({ ...d, a: -d.a, k: -d.k }), // Invert vertical (roots stay same-ish, graph flips)
+            (d) => ({ ...d, h: -d.h }),          // Mirror horizontal (reflect across Y axis)
+            (d) => ({ ...d, h: d.h + 2 }),       // Shift right
+            (d) => ({ ...d, h: d.h - 2 }),       // Shift left
+            (d) => ({ ...d, k: d.k + (d.a > 0 ? 2 : -2) }), // Shift vertical
+            (d) => ({ ...d, a: -d.a }),          // Flip A (changes direction)
+            (d) => ({ ...d, k: -d.k })           // Flip K (moves vertically across axis)
+        ];
+
+        let attempts = 0;
+        let genIndex = 0;
+
+        // Loop until we have 4 unique options
+        while (options.length < 4 && attempts < 50) {
+            attempts++;
+            const base = options[0]; 
+            let candidate = generators[genIndex % generators.length](base);
+            
+            if (attempts > 8) {
+                // Random noise fallback
+                const r = Math.random();
+                if (r < 0.33) candidate.h += getRandomInt(-3, 3);
+                else if (r < 0.66) candidate.k += getRandomInt(-3, 3);
+                else candidate.a = -candidate.a;
+            }
+
+            // Create unique key (handle -0 vs 0)
+            const key = `${candidate.a},${candidate.h === 0 ? 0 : candidate.h},${candidate.k}`;
+            
+            if (!usedKeys.has(key)) {
+                candidate.isCorrect = false;
+                options.push(candidate);
+                usedKeys.add(key);
+            }
+            genIndex++;
+        }
+
+        const shuffledOptions = options
+            .map(val => ({ val, sort: Math.random() }))
+            .sort((a, b) => a.sort - b.sort)
+            .map(item => item.val);
+
+        shuffledOptions.forEach((opt, idx) => {
+            if(opt.isCorrect) state.correctIndex = idx;
+            const alienDiv = document.getElementById(`alien${idx}`);
+            alienDiv.style.visibility = "visible";
+            drawGraph(document.getElementById(`c${idx}`), opt);
+        });
+
+        startDescentTimer();
+    }
+
+    function triggerStageDialogue(stageNum) {
+        clearTimeout(state.timer);
+        const overlay = document.getElementById('overlay');
+        const title = document.getElementById('overlay-title');
+        const desc = document.getElementById('overlay-desc');
+        const btn = document.getElementById('overlay-btn');
+
+        overlay.style.display = 'flex';
+        
+        if (stageNum === 2) {
+            title.innerText = "STAGE 2";
+            desc.innerHTML = "Incoming Transmission...<br>The aliens are evolving armor.<br><span style='color:yellow'>VERTEX FORMS DETECTED.</span>";
+            btn.innerText = "CONTINUE";
+            btn.onclick = () => {
+                overlay.style.display = 'none';
+                generateLevelData(); 
+            };
+        } else if (stageNum === 3) {
+            title.innerText = "FINAL WAVE";
+            desc.innerHTML = "Warning: Infinite Horde.<br><span style='color:red'>SPEED INCREASES ON EVERY HIT.</span><br>Protect the Earth!";
+            btn.innerText = "DEFEND EARTH";
+            btn.onclick = () => {
+                overlay.style.display = 'none';
+                generateLevelData(); 
+            };
+        }
+    }
+
+    // --- DRAWING LOGIC (FIXED SCALING & ROOTS HANDLING) ---
+    function drawGraph(canvas, data) {
+        const ctx = canvas.getContext('2d');
+        const w = canvas.width;
+        const h = canvas.height;
+        
+        const a = data.a;
+        const vx = data.h;
+        const vy = data.k;
+        
+        let root1 = null, root2 = null, hasRealRoots = false;
+        
+        // Calculate roots if they exist
+        const val = -vy / a;
+        if (val >= 0) {
+            hasRealRoots = true;
+            const offset = Math.sqrt(val);
+            root1 = vx - offset;
+            root2 = vx + offset;
+        }
+
+        // --- SCALING LOGIC ---
+        const paddingX = 15; 
+        const paddingY = 35; 
+        const safeW = w/2 - paddingX;
+        const safeH = h/2 - paddingY;
+
+        // Start with vertex extents
+        let maxX = Math.abs(vx);
+        let maxY = Math.abs(vy);
+        
+        // If roots exist, expand X range to include them
+        if (hasRealRoots) {
+            maxX = Math.max(maxX, Math.abs(root1), Math.abs(root2));
+        }
+        
+        // Scaling factors
+        let scaleX = safeW / (maxX || 1); 
+        let scaleY = safeH / (maxY || 1);
+        let scale = Math.min(scaleX, scaleY);
+        
+        scale = Math.min(scale, 18); // Max zoom in
+        scale = Math.max(scale, 1.2); // Min zoom out (allows seeing graph if it's large)
+
+        // Clear
+        ctx.fillStyle = "#000"; ctx.fillRect(0,0,w,h); 
+        
+        // Axes
+        ctx.beginPath();
+        ctx.strokeStyle = "#888"; ctx.lineWidth = 2; 
+        ctx.moveTo(w/2, 0); ctx.lineTo(w/2, h); 
+        ctx.moveTo(0, h/2); ctx.lineTo(w, h/2); 
+        ctx.stroke();
+
+        // Parabola
+        ctx.strokeStyle = "#4ecca3"; ctx.lineWidth = 2; ctx.beginPath();
+        for (let px = 0; px <= w; px++) {
+            const xVal = (px - w/2) / scale;
+            const yVal = a * Math.pow((xVal - vx), 2) + vy;
+            const py = h/2 - (yVal * scale);
+            if (py > -500 && py < h + 500) {
+                if (px === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+            }
+        }
+        ctx.stroke();
+
+        ctx.font = "bold 12px sans-serif";
+        ctx.textAlign = "center";
+
+        // Vertex Dot & Label
+        const plotVx = w/2 + vx * scale;
+        const plotVy = h/2 - vy * scale;
+        drawDot(ctx, plotVx, plotVy, "red");
+        
+        ctx.fillStyle = "white"; 
+        const vTextY = a > 0 ? plotVy + 15 : plotVy - 8;
+        ctx.fillText(`(${Math.round(vx)},${Math.round(vy)})`, plotVx, vTextY);
+
+        // Roots Dots (Only if they exist)
+        if (hasRealRoots) {
+             const y0 = h/2; 
+             const drawRoot = (r) => {
+                 const rInt = Math.round(r * 10) / 10; 
+                 const rx = w/2 + r * scale;
+                 drawDot(ctx, rx, y0, "yellow");
+                 ctx.fillStyle = "yellow";
+                 ctx.fillText(rInt, rx, y0 + 15);
+             };
+             drawRoot(root1);
+             if (Math.abs(root1 - root2) > 0.2 * (10/scale)) { 
+                 drawRoot(root2);
+             }
+        }
+    }
+
+    function drawDot(ctx, x, y, color) {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(x, y, 3, 0, Math.PI*2);
+        ctx.fill();
+    }
+
+    // --- GAME LOOP ---
+    function startGame() {
+        document.getElementById('overlay').style.display = 'none';
+        state.correctCount = 0;
+        state.wrongCount = 0;
+        state.stage = 1;
+        state.questionCount = 0;
+        state.gameActive = true;
+        state.seenStage2 = false;
+        state.seenStage3 = false;
+        state.currentInterval = BASE_INTERVAL; 
+        updateScoreBoard();
+        nextRound();
+    }
+
+    function updateScoreBoard() {
+        document.getElementById('score-correct').innerText = state.correctCount;
+        document.getElementById('score-wrong').innerText = state.wrongCount;
+    }
+
+    function nextRound() {
+        if(!state.gameActive) return;
+        state.rowTopY = START_TOP;
+        alienRow.style.top = state.rowTopY + "px";
+        state.inputLocked = false;
+        
+        const aliens = document.querySelectorAll('.alien-wrapper');
+        aliens.forEach(el => {
+            el.classList.remove('error');
+            el.style.visibility = "visible"; 
+            el.querySelectorAll('.wrong-mark').forEach(m => m.remove());
+        });
+        
+        generateLevelData();
+    }
+
+    function startDescentTimer() {
+        if(state.timer) clearTimeout(state.timer);
+        if(!state.gameActive) return;
+
+        state.timer = setTimeout(() => {
+            moveAliens();
+            startDescentTimer(); 
+        }, state.currentInterval);
+    }
+
+    function moveAliens() {
+        state.rowTopY += STEP_SIZE_PX;
+        alienRow.style.top = state.rowTopY + "px";
+        
+        if (state.rowTopY + ALIEN_FULL_HEIGHT >= GAME_HEIGHT - EARTH_HEIGHT) {
+            gameOver(true); 
+        }
+    }
+
+    function handleInput(idx) {
+        if (!state.gameActive || state.inputLocked) return;
+        const alienEl = document.getElementById(`alien${idx}`);
+        if (alienEl.style.visibility === "hidden") return;
+
+        state.inputLocked = true; 
+        const isCorrect = (idx === state.correctIndex);
+        fireLaserAnimation(idx, isCorrect);
+    }
+
+    function fireLaserAnimation(targetIdx, isCorrect) {
+        clearTimeout(state.timer); 
+        playSound('shoot');
+
+        const alienWrapper = document.getElementById(`alien${targetIdx}`);
+        const rect = alienWrapper.getBoundingClientRect();
+        const gameRect = document.getElementById('game-area').getBoundingClientRect();
+        
+        laser.style.left = (rect.left + rect.width/2 - gameRect.left - 3) + "px"; 
+        laser.style.display = "block";
+        laser.style.bottom = "80px";
+        laser.style.height = "40px";
+        laser.style.background = isCorrect ? "#00ff00" : "#ff0000";
+        laser.style.boxShadow = isCorrect ? "0 0 10px #00ff00" : "0 0 10px #ff0000";
+
+        let laserInt = setInterval(() => {
+            let currentBottom = parseInt(laser.style.bottom);
+            if (currentBottom < (GAME_HEIGHT - alienWrapper.offsetTop - 100)) {
+                 laser.style.bottom = (currentBottom + 30) + "px";
+                 laser.style.height = (parseInt(laser.style.height) + 30) + "px";
+            } else {
+                clearInterval(laserInt);
+                laser.style.display = "none";
+                if (isCorrect) handleCorrectHit(targetIdx);
+                else handleWrongHit(targetIdx);
+            }
+        }, 16);
+    }
+
+    function handleCorrectHit(idx) {
+        createExplosion(idx);
+        setTimeout(() => {
+            state.correctCount++;
+            state.questionCount++;
+            updateScoreBoard();
+            
+            if (state.stage === 3) {
+                state.currentInterval = Math.max(200, state.currentInterval * 0.9);
+                showSpeedWarning();
+            }
+
+            nextRound();
+        }, 500);
+    }
+
+    function handleWrongHit(idx) {
+        playSound('error');
+        const alienWrapper = document.getElementById(`alien${idx}`);
+        
+        alienWrapper.classList.add('error');
+        
+        const mark = document.createElement('div');
+        mark.className = "wrong-mark";
+        mark.innerText = "✖";
+        alienWrapper.appendChild(mark);
+
+        setTimeout(() => {
+            createExplosion(idx); 
+            alienWrapper.style.visibility = "hidden";
+            
+            state.wrongCount++;
+            updateScoreBoard();
+            
+            state.currentInterval = Math.max(200, state.currentInterval * 0.9); 
+            showSpeedWarning();
+
+            state.inputLocked = false;
+            startDescentTimer(); 
+        }, 800);
+    }
+
+    function showSpeedWarning() {
+        const msg = document.getElementById('speed-msg');
+        msg.style.opacity = 1;
+        setTimeout(() => msg.style.opacity = 0, 1000);
+    }
+
+    function createExplosion(idx) {
+        playSound('explode');
+        const alienWrapper = document.getElementById(`alien${idx}`);
+        const explosion = document.createElement("div");
+        explosion.className = "explosion";
+        explosion.innerText = "💥";
+        explosion.style.left = "30px";
+        explosion.style.top = "50px";
+        alienWrapper.appendChild(explosion);
+        setTimeout(() => explosion.remove(), 500);
+    }
+
+    function gameOver(crashed) {
+        state.gameActive = false;
+        clearTimeout(state.timer);
+        const title = document.getElementById('overlay-title');
+        const desc = document.getElementById('overlay-desc');
+        const btn = document.getElementById('overlay-btn');
+        
+        title.innerText = crashed ? "EARTH DESTROYED" : "GAME OVER";
+        title.style.color = "red";
+        
+        let msg = crashed 
+            ? "The aliens have landed!<br>" 
+            : "Mission Failed.<br>";
+            
+        desc.innerHTML = `${msg}FINAL SCORE: <span style="color:#0f0; font-size:1.5em">${state.correctCount}</span>`;
+        btn.innerText = "RETRY MISSION";
+        btn.onclick = () => location.reload();
+        
+        document.getElementById('overlay').style.display = 'flex';
+    }
+</script>
+</body>
+</html>
